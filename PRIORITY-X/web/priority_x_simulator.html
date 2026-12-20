@@ -1,0 +1,319 @@
+<title>PRIORITY-X junction simulator</title>
+<meta name="claude:search" content="Animated simulator of a single traffic junction with emergency-vehicle priority. Send an ambulance with a genuine, cloned or replayed RFID tag and watch the signals go through yellow and all-red to a green corridor. Includes LCD readout, event log, Wi-Fi off and fault tests. Also called traffic signal preemption demo.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: canvas junction on the left, controls and readouts on the right; stacks on phones.
+   Palette: slate neutrals with a blue accent; red/amber/green reserved for signal state. */
+:root{
+  --bg:#f3f6f9; --panel:#ffffff; --ink:#15212e; --muted:#5b6b7b; --line:#d3dce5;
+  --accent:#0b6fa4; --accent-ink:#ffffff; --ground:#dbe4d6; --road:#3b424a; --mark:#f4f6f8;
+  --red:#d6423b; --amber:#e0a30c; --green:#1f9d57; --lcd:#b8d8a0; --lcd-ink:#1d3320; --warn:#b4231c;
+  --font:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif; --mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e151c; --panel:#16202a; --ink:#e4ebf2; --muted:#93a3b3; --line:#2a3846;
+  --accent:#4aa3d8; --accent-ink:#06151f; --ground:#1d2a22; --road:#2b3139; --mark:#aab4be;
+  --lcd:#27402b; --lcd-ink:#b8e8a8; --warn:#ff8a82; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e151c; --panel:#16202a; --ink:#e4ebf2; --muted:#93a3b3; --line:#2a3846;
+  --accent:#4aa3d8; --accent-ink:#06151f; --ground:#1d2a22; --road:#2b3139; --mark:#aab4be;
+  --lcd:#27402b; --lcd-ink:#b8e8a8; --warn:#ff8a82; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.45;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:18px}
+h1{font-size:22px;margin:0 0 2px;letter-spacing:-.01em}
+.sub{color:var(--muted);margin:0 0 16px;max-width:70ch}
+.grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start;max-width:1080px}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:0 0 10px;font-weight:600}
+canvas{display:block;width:100%;height:auto;border-radius:8px;background:var(--ground)}
+.stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;color:var(--ink);padding:7px 12px;font:inherit;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.lab{font-size:12px;color:var(--muted);min-width:64px}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 12px;border-radius:8px;font:inherit;cursor:pointer}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.btn:hover{filter:brightness(.96)}
+.btn[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.lcd{font-family:var(--mono);background:var(--lcd);color:var(--lcd-ink);padding:10px 12px;border-radius:6px;font-size:15px;line-height:1.35;letter-spacing:.08em;white-space:pre}
+.state{display:flex;justify-content:space-between;gap:12px;margin-top:10px;font-weight:600}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;border:1px solid var(--line);color:var(--muted)}
+.pill.on{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+.pill.bad{color:#fff;background:var(--warn);border-color:var(--warn)}
+.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-variant-numeric:tabular-nums}
+.kv span:nth-child(odd){color:var(--muted)}
+.kv span:nth-child(even){text-align:right;font-weight:600}
+#log{font-family:var(--mono);font-size:12px;max-height:210px;overflow:auto;margin:0;padding:0;list-style:none}
+#log li{padding:2px 0;border-bottom:1px solid var(--line);display:flex;gap:10px}
+#log li b{color:var(--muted);font-weight:400;min-width:48px}
+#log li.deny{color:var(--warn)}
+#log li.ok{color:var(--green)}
+.note{font-size:12px;color:var(--muted);margin:8px 0 0}
+.tl{display:flex;height:26px;border-radius:6px;overflow:hidden;margin-top:6px;font-size:10.5px;color:#fff;font-weight:600}
+.tl div{display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden}
+.tl-wrap{position:relative}
+.cursor{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink)}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+
+<h1>PRIORITY-X junction simulator</h1>
+<p class="sub">Send an ambulance to the scan point with a genuine, cloned or replayed tag. The controller logic is the same as the firmware: yellow and all-red clearance, a conflict monitor, a priority queue, and signals that keep running with Wi-Fi off. Timings are classroom values.</p>
+
+<div class="grid">
+  <div class="card">
+    <h2>Junction</h2>
+    <canvas id="cv" width="480" height="480" aria-label="Animated four-way junction with two signal heads and vehicles"></canvas>
+    <div class="state"><span id="phaseName">ALL-RED</span><span id="phaseLeft"></span></div>
+    <div class="tl-wrap"><div class="tl" id="tl" aria-hidden="true"></div><div class="cursor" id="cursor" style="left:0"></div></div>
+    <p class="note">Bar shows the 6-phase cycle (green 10 s, yellow 3 s, all-red 2 s). During an emergency the controller jumps from all-red to the ambulance road.</p>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <h2>Send a vehicle</h2>
+      <div class="row" style="margin-bottom:8px"><span class="lab">Approach</span>
+        <span class="seg" role="group" aria-label="Approach"><button id="aNS" aria-pressed="false">North-South</button><button id="aEW" aria-pressed="true">East-West</button></span></div>
+      <div class="row" style="margin-bottom:10px"><span class="lab">Tag</span>
+        <span class="seg" role="group" aria-label="Tag type"><button id="tG" aria-pressed="true">Genuine</button><button id="tC" aria-pressed="false">Cloned UID</button><button id="tR" aria-pressed="false">Replayed</button></span></div>
+      <div class="row"><button class="btn primary" id="send">Send ambulance</button>
+        <button class="btn" id="wifi" aria-pressed="false">Wi-Fi: on</button>
+        <button class="btn" id="fault">Inject fault</button></div>
+      <div class="row" style="margin-top:8px"><span class="lab">Speed</span>
+        <span class="seg" role="group" aria-label="Speed"><button data-sp="1" aria-pressed="true">1x</button><button data-sp="2" aria-pressed="false">2x</button><button data-sp="4" aria-pressed="false">4x</button></span>
+        <button class="btn" id="pause">Pause</button></div>
+    </div>
+
+    <div class="card">
+      <h2>LCD and dashboard</h2>
+      <div class="lcd" id="lcd">PRIORITY-X
+NORMAL ALL-RED</div>
+      <div class="row" style="margin:10px 0"><span class="pill" id="pEmg">Emergency: none</span><span class="pill" id="pNet">Dashboard: live</span><span class="pill" id="pFault">Fault monitor: ok</span></div>
+      <div class="kv">
+        <span>Requests / auth ok / denied</span><span id="kReq">0 / 0 / 0</span>
+        <span>Last request to green</span><span id="kLast">-</span>
+        <span>Average request to green</span><span id="kAvg">-</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Event log</h2>
+      <ul id="log"></ul>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  // ---- config (matches priority_x.ino) ----
+  var G=10000,Y=3000,AR=2000,MING=4000,HOLD=8000;
+  var PN=['NS-GREEN','NS-YELLOW','ALL-RED','EW-GREEN','EW-YELLOW','ALL-RED'];
+  var DUR=[G,Y,AR,G,Y,AR];
+  var NS=0,EW=1;
+  // ---- state ----
+  var T=0,phase=5,phaseStart=0,fault=false,faultT=0,emergency=false,emgApp=NS,emgSeen=false,emgUntil=0,emgTReq=0;
+  var queue=[],reqs=0,okc=0,deny=0,latN=0,latSum=0,lastLat=null,msgA='',msgB='',msgUntil=0;
+  var cars=[],spawnT={E:1500,W:3000,S:800,N:2500},sel={app:EW,tag:'G'},speed=1,paused=false,wifi=true;
+  var logEl=document.getElementById('log');
+
+  function $(id){return document.getElementById(id)}
+  function fmt(ms){return (ms/1000).toFixed(1)+'s'}
+  function log(m,cls){
+    var li=document.createElement('li');if(cls)li.className=cls;
+    li.innerHTML='<b>'+fmt(T)+'</b><span></span>';li.lastChild.textContent=m;
+    logEl.insertBefore(li,logEl.firstChild);while(logEl.children.length>40)logEl.removeChild(logEl.lastChild);
+  }
+  function greenFor(p,a){return (a===NS&&p===0)||(a===EW&&p===3)}
+  function isGreen(p){return p===0||p===3}
+  function lamp(axis){ // 'NS' or 'EW'
+    if(fault)return 'R';
+    var g=axis==='NS'?0:3,y=axis==='NS'?1:4;
+    return phase===g?'G':phase===y?'Y':'R';
+  }
+  function msg(a,b,ms){msgA=a;msgB=b;msgUntil=T+(ms||2500)}
+
+  function recordLat(ms){lastLat=ms;latSum+=ms;latN++;log('REQ_TO_GREEN '+Math.round(ms)+' ms','ok')}
+  function beginEmergency(r){
+    emergency=true;emgApp=r.app;emgTReq=r.t;emgSeen=false;
+    log('EMG_START AMBULANCE '+(r.app===NS?'NS':'EW'));
+    if(greenFor(phase,r.app)){emgUntil=T+HOLD;emgSeen=true;recordLat(T-r.t)}
+  }
+  function startNext(){if(!emergency&&queue.length)beginEmergency(queue.shift())}
+  function advance(){
+    var nxt=(phase+1)%6;
+    if((phase===2||phase===5)&&emergency)nxt=emgApp===NS?0:3;
+    phase=nxt;phaseStart=T;log('PHASE '+PN[phase]);
+    if(emergency&&!emgSeen&&greenFor(phase,emgApp)){emgUntil=T+HOLD;emgSeen=true;recordLat(T-emgTReq)}
+  }
+  function signalTick(){
+    if(emergency&&greenFor(phase,emgApp)){
+      if(T>=emgUntil){log('EMG_DONE AMBULANCE');emergency=false;if(queue.length){beginEmergency(queue.shift())}else advance()}
+    }else if(emergency&&isGreen(phase)&&T-phaseStart>=MING){advance()}
+    else if(T-phaseStart>=DUR[phase]){advance()}
+  }
+
+  // ---- vehicles ----
+  var STOP=-46,SCAN=-112,LEN=22;
+  function axisOf(d){return (d==='E'||d==='W')?'EW':'NS'}
+  function spawn(d){
+    var near=cars.filter(function(c){return c.d===d}).reduce(function(m,c){return Math.min(m,c.f)},999);
+    if(near<-200+LEN)return;
+    cars.push({d:d,f:-250,amb:false,hue:Math.floor(Math.random()*4),scanned:false,hold:0});
+  }
+  function sendAmb(){
+    var d=sel.app===EW?'E':'S';
+    var near=cars.filter(function(c){return c.d===d}).reduce(function(m,c){return Math.min(m,c.f)},999);
+    if(near<-200+LEN){log('Approach busy, try again');return}
+    cars.push({d:d,f:-250,amb:true,tag:sel.tag,scanned:false,hold:0,app:sel.app});
+    log('Ambulance sent '+(sel.app===EW?'EW':'NS')+' with '+({G:'genuine',C:'cloned',R:'replayed'})[sel.tag]+' tag');
+  }
+  function scan(c){
+    if(fault){return}
+    reqs++;
+    if(c.tag==='G'){
+      okc++;log('AUTH_OK AMBULANCE P1','ok');
+      msg('AMBULANCE P1','AUTH VERIFIED',2200);
+      queue.push({app:c.app,t:T});log('REQUEST AMBULANCE P1 '+(c.app===NS?'NS':'EW'));startNext();
+    }else{
+      deny++;var why=c.tag==='C'?'BAD MAC':'REPLAY';
+      log('AUTH_DENIED '+why,'deny');msg('ACCESS DENIED',why,2600);
+    }
+  }
+  function stepCars(dt){
+    var s=dt/1000,v=64;
+    ['E','W','S','N'].forEach(function(d){
+      spawnT[d]-=dt;if(spawnT[d]<=0){spawnT[d]=3500+Math.random()*3500;spawn(d)}
+      var lane=cars.filter(function(c){return c.d===d}).sort(function(a,b){return b.f-a.f});
+      var lead=null;
+      lane.forEach(function(c){
+        var nf=c.f+v*s;
+        if(c.amb&&!c.scanned&&nf>=SCAN){nf=SCAN;c.hold+=dt;if(c.hold>1300){c.scanned=true;scan(c)}}
+        var lp=lamp(axisOf(d));
+        if(lp!=='G'&&c.f<=STOP&&nf>STOP)nf=STOP;
+        if(lead&&nf>lead.f-LEN-5)nf=Math.max(c.f,lead.f-LEN-5);
+        c.f=nf;lead=c;
+      });
+    });
+    cars=cars.filter(function(c){return c.f<280});
+  }
+
+  // ---- drawing ----
+  var cv=$('cv'),ctx=cv.getContext('2d');
+  function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+  var HUES=['#7a8fa6','#a67a7a','#7aa68b','#a69a7a'];
+  function head(x,y,state,label){
+    ctx.fillStyle='#111';ctx.beginPath();ctx.roundRect(x,y,20,56,5);ctx.fill();
+    var cols={R:css('--red'),Y:css('--amber'),G:css('--green')};
+    ['R','Y','G'].forEach(function(k,i){
+      ctx.fillStyle=state===k?cols[k]:'#3a3a3a';
+      ctx.beginPath();ctx.arc(x+10,y+11+i*17,6,0,7);ctx.fill();
+    });
+    ctx.fillStyle=css('--ink');ctx.font='600 11px system-ui,sans-serif';ctx.textAlign='center';ctx.fillText(label,x+10,y-5);
+  }
+  function carPos(c){
+    var f=c.f;
+    if(c.d==='E')return {x:240+f-LEN/2,y:258,w:LEN,h:12};
+    if(c.d==='W')return {x:240-f+LEN/2,y:222,w:LEN,h:12};
+    if(c.d==='S')return {x:222,y:240+f-LEN/2,w:12,h:LEN};
+    return {x:258,y:240-f+LEN/2,w:12,h:LEN};
+  }
+  function drawCar(c){
+    var p=carPos(c);ctx.save();ctx.translate(p.x,p.y);
+    var w=p.w,h=p.h;
+    ctx.fillStyle=c.amb?'#ffffff':HUES[c.hue||0];ctx.strokeStyle=c.amb?'#d6423b':'rgba(0,0,0,.35)';ctx.lineWidth=1.2;
+    ctx.beginPath();ctx.roundRect(-w/2,-h/2,w,h,3);ctx.fill();ctx.stroke();
+    if(c.amb){
+      ctx.fillStyle='#d6423b';
+      if(w>h){ctx.fillRect(-2,-4,4,8);ctx.fillRect(-4,-2,8,4)}else{ctx.fillRect(-4,-2,8,4);ctx.fillRect(-2,-4,4,8)}
+      var blink=Math.floor(T/250)%2;ctx.fillStyle=blink?'#2a7de1':'#d6423b';
+      ctx.beginPath();ctx.arc(0,0,0.01,0,1);ctx.fill();
+      ctx.fillRect(w>h?w/2-5:-w/2,w>h?-h/2:h/2-4,w>h?4:w,w>h?h:4);
+    }
+    ctx.restore();
+  }
+  function draw(){
+    var road=css('--road'),mark=css('--mark');
+    ctx.clearRect(0,0,480,480);ctx.fillStyle=css('--ground');ctx.fillRect(0,0,480,480);
+    ctx.fillStyle=road;ctx.fillRect(204,0,72,480);ctx.fillRect(0,204,480,72);
+    ctx.strokeStyle=mark;ctx.lineWidth=1.5;ctx.setLineDash([10,10]);
+    ctx.beginPath();ctx.moveTo(240,0);ctx.lineTo(240,200);ctx.moveTo(240,280);ctx.lineTo(240,480);
+    ctx.moveTo(0,240);ctx.lineTo(200,240);ctx.moveTo(280,240);ctx.lineTo(480,240);ctx.stroke();ctx.setLineDash([]);
+    ctx.lineWidth=3;ctx.beginPath();
+    ctx.moveTo(240-46+0,0);ctx.moveTo(204,194);ctx.lineTo(240,194);   // N stop (southbound lane = x 204..240)
+    ctx.moveTo(240,286);ctx.lineTo(276,286);                          // S stop
+    ctx.moveTo(194,240);ctx.lineTo(194,276);                          // W stop (eastbound lane)
+    ctx.moveTo(286,204);ctx.lineTo(286,240);ctx.stroke();             // E stop
+    // scan point on the EW approach (eastbound) and NS approach (southbound)
+    ctx.strokeStyle=css('--accent');ctx.lineWidth=1.5;ctx.setLineDash([4,3]);
+    ctx.strokeRect(240+SCAN-14,248,28,20);ctx.strokeRect(212,240+SCAN-14,20,28);ctx.setLineDash([]);
+    ctx.fillStyle=css('--accent');ctx.font='600 10px system-ui,sans-serif';ctx.textAlign='center';
+    ctx.fillText('RFID',240+SCAN,284);ctx.fillText('RFID',186,240+SCAN+3);
+    cars.forEach(drawCar);
+    head(292,142,lamp('NS'),'NS');head(168,282,lamp('EW'),'EW');
+    if(fault&&Math.floor(T/500)%2){ctx.fillStyle='rgba(214,66,59,.18)';ctx.fillRect(0,0,480,480)}
+    ctx.fillStyle=css('--muted');ctx.font='600 10px system-ui,sans-serif';ctx.textAlign='center';
+    ctx.fillText('NORTH',240,14);ctx.fillText('SOUTH',240,474);
+    ctx.textAlign='left';ctx.fillText('WEST',8,236);ctx.textAlign='right';ctx.fillText('EAST',472,236);
+  }
+
+  // ---- UI updates ----
+  var tl=$('tl');
+  var tot=G+Y+AR+G+Y+AR,cols=['green','amber','red','green','amber','red'];
+  PN.forEach(function(n,i){var d=document.createElement('div');d.style.width=(DUR[i]/tot*100)+'%';d.style.background='var(--'+cols[i]+')';d.textContent=i===2||i===5?'':n.replace('-',' ').toLowerCase();tl.appendChild(d)});
+  function pad(s){s=String(s);return s.length>16?s.slice(0,16):s}
+  function ui(){
+    $('phaseName').textContent=fault?'FAULT: flashing all-red':PN[phase];
+    var left=fault?'':emergency&&greenFor(phase,emgApp)?'hold '+fmt(Math.max(0,emgUntil-T)):fmt(Math.max(0,DUR[phase]-(T-phaseStart)));
+    $('phaseLeft').textContent=left;
+    var before=0;for(var i=0;i<phase;i++)before+=DUR[i];
+    $('cursor').style.left=(Math.min(1,(before+Math.min(T-phaseStart,DUR[phase]))/tot)*100)+'%';
+    var a,b;
+    if(fault){a='** FAULT **';b='ALL-RED FLASH'}
+    else if(T<msgUntil){a=msgA;b=msgB}
+    else if(emergency){a='AMBULANCE P1';b='CORRIDOR '+(emgApp===NS?'NS':'EW')}
+    else{a='PRIORITY-X';b='NORMAL '+PN[phase]}
+    $('lcd').textContent=pad(a)+'\n'+pad(b);
+    var pe=$('pEmg');pe.textContent='Emergency: '+(emergency?'AMBULANCE ('+(emgApp===NS?'NS':'EW')+')':'none');pe.className='pill'+(emergency?' on':'');
+    var pn=$('pNet');pn.textContent='Dashboard: '+(wifi?'live':'disconnected (signals keep running)');pn.className='pill'+(wifi?'':' bad');
+    var pf=$('pFault');pf.textContent='Fault monitor: '+(fault?'TRIPPED':'ok');pf.className='pill'+(fault?' bad':'');
+    $('kReq').textContent=reqs+' / '+okc+' / '+deny;
+    $('kLast').textContent=lastLat==null?'-':Math.round(lastLat)+' ms';
+    $('kAvg').textContent=latN?Math.round(latSum/latN)+' ms':'-';
+  }
+
+  // ---- controls ----
+  function pressed(ids,on){ids.forEach(function(i){$(i).setAttribute('aria-pressed',i===on?'true':'false')})}
+  $('aNS').onclick=function(){sel.app=NS;pressed(['aNS','aEW'],'aNS')};
+  $('aEW').onclick=function(){sel.app=EW;pressed(['aNS','aEW'],'aEW')};
+  $('tG').onclick=function(){sel.tag='G';pressed(['tG','tC','tR'],'tG')};
+  $('tC').onclick=function(){sel.tag='C';pressed(['tG','tC','tR'],'tC')};
+  $('tR').onclick=function(){sel.tag='R';pressed(['tG','tC','tR'],'tR')};
+  $('send').onclick=sendAmb;
+  $('wifi').onclick=function(){wifi=!wifi;this.textContent='Wi-Fi: '+(wifi?'on':'off');this.setAttribute('aria-pressed',wifi?'false':'true');log(wifi?'WIFI on':'WIFI OFF - signals unaffected')};
+  $('fault').onclick=function(){
+    if(!fault){fault=true;emergency=false;queue=[];log('FAULT injected - ALL-RED FLASH','deny');this.textContent='Recover'}
+    else{fault=false;phase=2;phaseStart=T;log('RECOVERED - restart from all-red','ok');this.textContent='Inject fault'}
+  };
+  $('pause').onclick=function(){paused=!paused;this.textContent=paused?'Resume':'Pause'};
+  document.querySelectorAll('[data-sp]').forEach(function(b){b.onclick=function(){
+    speed=+b.getAttribute('data-sp');document.querySelectorAll('[data-sp]').forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')})}});
+
+  // ---- main loop ----
+  var last=performance.now();
+  function frame(now){
+    var real=Math.min(100,now-last);last=now;
+    if(!paused){
+      var dt=real*speed;
+      while(dt>0){var h=Math.min(40,dt);dt-=h;T+=h;
+        if(!fault)signalTick();stepCars(h);}
+    }
+    draw();ui();requestAnimationFrame(frame);
+  }
+  log('BOOT all-red, then normal cycle');
+  if(!CanvasRenderingContext2D.prototype.roundRect){CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h){this.rect(x,y,w,h)}}
+  requestAnimationFrame(frame);
+})();
+</script>
