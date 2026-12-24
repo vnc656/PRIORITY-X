@@ -1,0 +1,4 @@
+px_crypto.h
+!firmware/*/px_crypto.h
+*.local
+.env
