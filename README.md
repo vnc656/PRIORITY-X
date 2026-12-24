@@ -148,19 +148,16 @@ How to read the request-to-green figures: the controller has to finish the curre
 
 ## 7. Demo and pitch links
 
-- Live demo (simulated, Demo mode only): https://priorityx.netlify.app
+- Live demo (simulated, Demo mode only): https://priorityx1.netlify.app
 - Source: https://github.com/vnc656/PRIORITY-X
-- Demo video (2 min): **ADD LINK**
-- Pitch deck: `PRIORITYX_FINAL_DOC_LoRa.pdf` in the submission folder, link: **ADD LINK**
-- Idea document: `PRIORITY-X_Idea_Submission.pdf`, link: **ADD LINK**
+
 
 ## 8. Team
 
 | Name | Institution | Role |
 |---|---|---|
 | **Nandhucharan V** (Leader) | Sathyabama Institute of Science and Technology | Idea, hardware, firmware, Control Center software, testing and documentation |
-| E M Sanjay | Sri Ramachandra Institute of Higher Education and Research | Contributor |
-| Manisha M | Sri Ramachandra Institute of Higher Education and Research | Contributor |
+|
 
 ---
 
